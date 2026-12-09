@@ -3,7 +3,7 @@
 **Repository:** `mwalder52/cis285-final-mwalder`  
 **Branch reviewed:** `feature/mwalder-final`  
 **Feature:** Expense Tags  
-**Status:** Design plan; no application implementation is included in this document.
+**Status:** Implemented and validated.
 
 ## 1. Existing system (Part A)
 
@@ -17,7 +17,7 @@ The existing Spliit application is a Next.js application with a React presentati
 
 **Diagram:** [`design/final/data-model.puml`](data-model.puml)
 
-The existing Prisma schema defines eight models: `Group`, `Participant`, `Expense`, `ExpensePaidFor`, `Category`, `ExpenseDocument`, `RecurringExpenseLink`, and `Activity`. A Group owns its Participants, Expenses, and Activities. Each Expense belongs to a Group, has a required paying Participant, can have an optional Category, and has related `ExpensePaidFor` rows that associate the expense with participants and their share values. An Expense can also have related documents and an optional recurring-expense link. Activities belong to a Group and record an activity type plus optional participant/expense identifiers and descriptive data. The schema defines the `SplitMode`, `RecurrenceRule`, and `ActivityType` enums. The existing `Expense` model does **not** currently contain a tags field; the feature will extend this model. The diagram is based on `prisma/schema.prisma` and represents the existing model, not the proposed feature schema.
+The existing Prisma schema defines eight models: `Group`, `Participant`, `Expense`, `ExpensePaidFor`, `Category`, `ExpenseDocument`, `RecurringExpenseLink`, and `Activity`. A Group owns its Participants, Expenses, and Activities. Each Expense belongs to a Group, has a required paying Participant, can have an optional Category, and has related `ExpensePaidFor` rows that associate the expense with participants and their share values. An Expense can also have related documents and an optional recurring-expense link. Activities belong to a Group and record an activity type plus optional participant/expense identifiers and descriptive data. The schema defines the `SplitMode`, `RecurrenceRule`, and `ActivityType` enums. Before this feature, the `Expense` model did not contain tags; the implementation adds a `tags` scalar list. The data-model diagram is updated to show the current schema.
 
 ### Request trace: add an expense (current implementation)
 
@@ -37,9 +37,10 @@ The edit flow uses `src/app/groups/[groupId]/expenses/edit-expense-form.tsx`, th
 The following files are the expected implementation touchpoints. The exact changes should be confirmed against the branch when implementation begins.
 
 | File | Responsibility and expected change |
-|---|---|
+| --- | --- |
 | `prisma/schema.prisma` | Defines the database models. Add a `tags` scalar-list field to `Expense`. |
-| `prisma/migrations/<generated>_add_expense_tags/migration.sql` | Adds the PostgreSQL array column with a non-null empty-array default so existing expenses remain valid. Generate this migration using the project's Prisma workflow rather than hand-editing migration history. |
+| `prisma/migrations/<generated>_add_expense_tags/migration.sql` | Adds the PostgreSQL array column with an empty-array default so existing expenses remain valid. Generate this migration using the project's Prisma workflow rather than hand-editing migration history. |
+| `prisma/migrations/<generated>_enforce_expense_tags_not_null/migration.sql` | Backfills SQL nulls and enforces the non-null database constraint (Prisma's generated array-column DDL permits SQL nulls). |
 | `src/lib/schemas.ts` | Defines `expenseFormSchema` and the inferred form types. Add validation/default handling for the tags array. |
 | `src/lib/api.ts` | Implements shared database operations. Persist tags in `createExpense()` and `updateExpense()`; include tags in the explicit `getGroupExpenses()` selection and add optional tag filtering to its Prisma `where` clause. |
 | `src/trpc/routers/groups/expenses/list.procedure.ts` | Validates list-query inputs and implements cursor pagination. Add an optional single-tag filter input and pass it to `getGroupExpenses()`. |
@@ -116,7 +117,7 @@ Add the following field to the existing `Expense` model in `prisma/schema.prisma
 tags String[] @default([])
 ```
 
-This uses PostgreSQL's supported scalar-list/array type and keeps tags directly on the expense. No additional model or relationship is required. The empty-array default ensures existing and newly created expenses without tags have a consistent value.
+This uses PostgreSQL's supported scalar-list/array type and keeps tags directly on the expense. No additional model or relationship is required. The generated migration adds an empty-array default; a follow-up migration backfills any SQL nulls and enforces `NOT NULL`, so existing and newly created expenses have a consistent value.
 
 **Migration name:** `add_expense_tags` (Prisma will create the timestamp-prefixed migration directory, for example `<timestamp>_add_expense_tags`). The migration should add a non-null `TEXT[]` column with an empty-array default. Generate and verify it with the repository's Prisma migration workflow.
 
@@ -129,15 +130,15 @@ This uses PostgreSQL's supported scalar-list/array type and keeps tags directly 
 - The existing create/update procedures already validate with this schema and pass the resulting `expenseFormValues` to `createExpense()` / `updateExpense()`.
 - Update those two functions in `src/lib/api.ts` to write the submitted tags to the Expense record. Update must replace the stored array with the submitted array, including an empty array when the user removes all tags.
 
-**Proposed tag validation policy (confirm before implementation)**
+**Confirmed tag validation policy**
 
 - `tags` is an array of strings and defaults to `[]`.
 - Trim leading/trailing whitespace and reject empty tag values.
 - Proposed limits: at most 10 tags per expense and at most 30 characters per tag.
-- Prevent duplicate tags after trimming; decide and consistently apply whether duplicate comparison is case-sensitive. Preserve the user's chosen display casing.
-- The list filter accepts one optional non-empty tag string with a reasonable maximum length (30 characters).
+- Prevent duplicate tags after trimming using case-insensitive comparison. Preserve the first tag's display casing.
+- The list filter accepts one optional non-empty tag string with a maximum length of 30 characters. Matching is exact, including case, as Prisma's scalar-list `has` filter uses exact string equality.
 
-These limits are design proposals, not existing repository constraints or requirements supplied by the starter application.
+The proposed limits were confirmed before implementation.
 
 **List/filter**
 
@@ -221,13 +222,27 @@ The sequence diagram is a proposed design deliverable and does not yet exist in 
 
 ## Verification checklist before implementation is considered complete
 
-- [ ] The existing architecture and data-model diagrams remain unchanged by the feature implementation unless the implementation makes them outdated.
-- [ ] The Prisma migration adds the tags array with an empty-array default.
-- [ ] Create and update both persist tags, including clearing all tags.
-- [ ] The list query returns tags and filters by one tag within the selected group.
-- [ ] Text search and tag filtering work together.
-- [ ] Pagination does not mix results from different filter values.
-- [ ] Expense cards display tags without disrupting existing card information.
-- [ ] Existing expenses without tags remain usable.
-- [ ] Automated tests cover schema validation, create/update persistence, tag filtering, and regression behavior.
-- [ ] `design/final/sequence.puml` is created and validated with PlantUML.
+- [x] The architecture diagram remains unchanged and the data-model diagram now includes the `Expense.tags` field.
+- [x] The Prisma migrations add tags with an empty-array default, backfill nulls, and enforce `NOT NULL`.
+- [x] Create and update persist tags, including clearing all tags.
+- [x] The list query returns tags and filters by one tag within the selected group.
+- [x] Text search and tag filtering work together.
+- [x] Changing tag filters changes the tRPC infinite-query key, keeping pages isolated by filter.
+- [x] Expense cards display tags without changing their existing expense details.
+- [x] Existing expenses receive an empty tag list during migration and remain usable.
+- [x] Automated tests cover schema validation, create/update persistence, tag filtering, and pagination/search behavior.
+- [x] `design/final/sequence.puml` is created and all PlantUML diagrams render.
+
+## Test results
+
+| Requirement | Test | Result |
+| --- | --- | --- |
+| Tag validation defaults, trims, rejects blanks and case-insensitive duplicates, and enforces limits | `src/lib/schemas.test.ts` | PASS |
+| Create/update persist tags, including clearing all tags | `src/lib/api.test.ts` | PASS |
+| Tag filtering stays group-scoped and composes with text search and pagination; results include tags | `src/lib/api.test.ts` | PASS |
+| Migrations provide an empty default and non-null tags column | Prisma migration run and PostgreSQL `information_schema` check (`is_nullable = NO`) | PASS |
+| Demo seed is repeatable and creates the requested demo data | Ran `npm run seed:demo` twice; verified 3 participants, 3 expenses, all tagged | PASS |
+| PlantUML diagrams parse and render | `plantuml -checkonly` and SVG render for architecture, data model, and sequence | PASS |
+| Full Jest suite | `npm test` — 42 suites, 522 tests | PASS |
+| TypeScript validation | `npm run check-types` | PASS |
+| Lint | `npm run lint` — completed with warnings, no errors | PASS |

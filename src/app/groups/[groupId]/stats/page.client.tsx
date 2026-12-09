@@ -14,6 +14,7 @@ import {
 import { StatsRangeSelector } from '@/app/groups/[groupId]/stats/stats-range-selector'
 import { SummaryStats } from '@/app/groups/[groupId]/stats/summary-stats'
 import { Totals } from '@/app/groups/[groupId]/stats/totals'
+import { QueryError } from '@/components/query-error'
 import {
   Card,
   CardContent,
@@ -21,6 +22,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { TrackPage } from '@/lib/analytics/track-page'
 import { useActiveUser } from '@/lib/hooks'
 import { getCurrencyFromGroup } from '@/lib/utils'
 import { trpc } from '@/trpc/client'
@@ -38,7 +40,7 @@ export function TotalsPageClient() {
   const [customRange, setCustomRange] = useState<StatsRange>({})
   const range = resolveStatsRange(period, customRange)
 
-  const { data } = trpc.groups.stats.overview.useQuery({
+  const { data, isError, refetch } = trpc.groups.stats.overview.useQuery({
     groupId,
     participantId,
     from: range.from,
@@ -46,6 +48,19 @@ export function TotalsPageClient() {
   })
 
   const currency = group ? getCurrencyFromGroup(group) : undefined
+
+  if (isError) {
+    return (
+      <>
+        <TrackPage path={`/groups/${groupId}/stats`} />
+        <QueryError
+          message={t('loadError')}
+          retryLabel={t('retry')}
+          onRetry={() => refetch()}
+        />
+      </>
+    )
+  }
 
   return (
     <>

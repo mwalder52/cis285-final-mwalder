@@ -18,6 +18,20 @@ function issueMessages(input: unknown): string[] {
   return result.success ? [] : result.error.issues.map((i) => i.message)
 }
 
+function tagsExpense(tags?: string[]) {
+  return {
+    expenseDate: new Date('2026-09-01'),
+    title: 'Dinner',
+    amount: '100',
+    paidBy: 'a',
+    splitMode: 'EVENLY',
+    saveDefaultSplittingOptions: false,
+    isReimbursement: false,
+    paidFor: [{ participant: 'p1', shares: '1' }],
+    tags,
+  }
+}
+
 describe('expenseFormSchema, split by amount', () => {
   it('accepts amounts that add up to the expense amount', () => {
     expect(
@@ -58,5 +72,30 @@ describe('expenseFormSchema, split by amount', () => {
       'noZeroShares',
       'amountSum',
     ])
+  })
+})
+
+describe('expenseFormSchema tags', () => {
+  it('defaults tags to an empty list and trims submitted values', () => {
+    expect(expenseFormSchema.parse(tagsExpense()).tags).toEqual([])
+    expect(
+      expenseFormSchema.parse(tagsExpense([' Trip ', 'Work'])).tags,
+    ).toEqual(['Trip', 'Work'])
+  })
+
+  it('rejects empty and case-insensitive duplicate tags after trimming', () => {
+    expect(issueMessages(tagsExpense(['  ']))).toContain('tagRequired')
+    expect(issueMessages(tagsExpense(['Trip', ' trip ']))).toContain(
+      'tagDuplicate',
+    )
+  })
+
+  it('enforces the tag count and per-tag character limits', () => {
+    expect(
+      issueMessages(tagsExpense(Array.from({ length: 11 }, (_, i) => `T${i}`))),
+    ).toContain('tagMaxCount')
+    expect(issueMessages(tagsExpense(['T'.repeat(31)]))).toContain(
+      'tagMaxLength',
+    )
   })
 })

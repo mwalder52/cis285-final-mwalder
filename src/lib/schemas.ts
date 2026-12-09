@@ -4,6 +4,14 @@ import * as z from 'zod'
 
 export const GROUP_INFORMATION_MAX = 10_000
 export const EXPENSE_NOTES_MAX = 5_000
+export const EXPENSE_TAG_MAX_COUNT = 10
+export const EXPENSE_TAG_MAX_LENGTH = 30
+
+export const expenseTagSchema = z
+  .string()
+  .trim()
+  .min(1, 'tagRequired')
+  .max(EXPENSE_TAG_MAX_LENGTH, 'tagMaxLength')
 
 export const groupFormSchema = z
   .object({
@@ -148,6 +156,24 @@ export const expenseFormSchema = z
       )
       .max(100)
       .default([]),
+    tags: z
+      .array(expenseTagSchema)
+      .max(EXPENSE_TAG_MAX_COUNT, 'tagMaxCount')
+      .default([])
+      .superRefine((tags, ctx) => {
+        const seen = new Set<string>()
+        tags.forEach((tag, index) => {
+          const normalizedTag = tag.toLowerCase()
+          if (seen.has(normalizedTag)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: 'tagDuplicate',
+              path: [index],
+            })
+          }
+          seen.add(normalizedTag)
+        })
+      }),
     notes: z.string().max(EXPENSE_NOTES_MAX, 'max5000').optional(),
     recurrenceRule: z.enum(RecurrenceRule).default('NONE'),
   })

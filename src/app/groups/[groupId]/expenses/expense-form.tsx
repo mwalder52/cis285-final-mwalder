@@ -2,6 +2,7 @@ import { CategorySelector } from '@/components/category-selector'
 import { CurrencySelector } from '@/components/currency-selector'
 import { ExpenseDocumentsInput } from '@/components/expense-documents-input'
 import { SubmitButton } from '@/components/submit-button'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -47,6 +48,8 @@ import { useActiveUser, useCurrencyRate } from '@/lib/hooks'
 import { randomId } from '@/lib/random'
 import {
   EXPENSE_NOTES_MAX,
+  EXPENSE_TAG_MAX_COUNT,
+  EXPENSE_TAG_MAX_LENGTH,
   ExpenseFormInput,
   expenseFormSchema,
   ExpenseFormValues,
@@ -64,7 +67,7 @@ import {
 } from '@/lib/utils'
 import { AppRouterOutput } from '@/trpc/routers/_app'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ChevronRight, Save } from 'lucide-react'
+import { ChevronRight, Save, X } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -246,6 +249,7 @@ export function ExpenseForm({
           saveDefaultSplittingOptions: false,
           isReimbursement: expense.isReimbursement,
           documents: expense.documents,
+          tags: expense.tags,
           notes: expense.notes ?? '',
           recurrenceRule: expense.recurrenceRule ?? undefined,
         }
@@ -276,6 +280,7 @@ export function ExpenseForm({
             splitMode: defaultSplittingOptions.splitMode,
             saveDefaultSplittingOptions: false,
             documents: [],
+            tags: [],
             notes: '',
             recurrenceRule: RecurrenceRule.NONE,
           }
@@ -307,6 +312,7 @@ export function ExpenseForm({
                   },
                 ]
               : [],
+            tags: [],
             notes: '',
             recurrenceRule: RecurrenceRule.NONE,
           },
@@ -314,6 +320,23 @@ export function ExpenseForm({
   const [isCategoryLoading, setCategoryLoading] = useState(false)
   const activeUserId = useActiveUser(group.id)
   const sendEvent = useAnalytics()
+  const [tagInput, setTagInput] = useState('')
+
+  const addTag = (tags: string[], onChange: (tags: string[]) => void) => {
+    const tag = tagInput.trim()
+    if (!tag || tags.length >= EXPENSE_TAG_MAX_COUNT) return
+    if (
+      tags.some(
+        (existingTag) => existingTag.toLowerCase() === tag.toLowerCase(),
+      )
+    ) {
+      setTagInput('')
+      return
+    }
+
+    onChange([...tags, tag])
+    setTagInput('')
+  }
 
   const submit = async (values: ExpenseFormValues) => {
     sendEvent(
@@ -666,6 +689,70 @@ export function ExpenseForm({
                   </FormControl>
                   <FormDescription>
                     {t(`${sExpense}.TitleField.description`)}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="tags"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('tagsField.label')}</FormLabel>
+                  <div className="flex items-center gap-2">
+                    <FormControl>
+                      <Input
+                        aria-label={t('tagsField.label')}
+                        maxLength={EXPENSE_TAG_MAX_LENGTH}
+                        placeholder={t('tagsField.placeholder')}
+                        value={tagInput}
+                        onChange={(event) => setTagInput(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            addTag(field.value ?? [], field.onChange)
+                          }
+                        }}
+                      />
+                    </FormControl>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={
+                        (field.value?.length ?? 0) >= EXPENSE_TAG_MAX_COUNT
+                      }
+                      onClick={() => addTag(field.value ?? [], field.onChange)}
+                    >
+                      {t('tagsField.add')}
+                    </Button>
+                  </div>
+                  {!!field.value?.length && (
+                    <div className="flex flex-wrap gap-2">
+                      {(field.value ?? []).map((tag) => (
+                        <Badge key={tag} variant="secondary" className="gap-1">
+                          {tag}
+                          <button
+                            type="button"
+                            aria-label={t('tagsField.remove', { tag })}
+                            className="rounded-full hover:text-destructive"
+                            onClick={() =>
+                              field.onChange(
+                                (field.value ?? []).filter(
+                                  (currentTag) => currentTag !== tag,
+                                ),
+                              )
+                            }
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  <FormDescription>
+                    {t('tagsField.description')}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

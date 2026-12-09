@@ -67,6 +67,7 @@ class Expense {
   recurrenceRule : RecurrenceRule? <<@default(NONE)>>
   recurringExpenseLinkId : String?
   notes : String?
+  tags : String[] <<@default([])>>
 }
 
 class ExpensePaidFor {

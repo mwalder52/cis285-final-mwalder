@@ -2,6 +2,7 @@
 
 import { BalancesList } from '@/app/groups/[groupId]/balances-list'
 import { ReimbursementList } from '@/app/groups/[groupId]/reimbursement-list'
+import { QueryError } from '@/components/query-error'
 import {
   Card,
   CardContent,
@@ -21,10 +22,12 @@ import { useCurrentGroup } from '../current-group-context'
 export default function BalancesAndReimbursements() {
   const utils = trpc.useUtils()
   const { groupId, group } = useCurrentGroup()
-  const { data: balancesData, isLoading: balancesAreLoading } =
-    trpc.groups.balances.list.useQuery({
-      groupId,
-    })
+  const {
+    data: balancesData,
+    isLoading: balancesAreLoading,
+    isError: balancesHaveError,
+    refetch,
+  } = trpc.groups.balances.list.useQuery({ groupId })
   const t = useTranslations('Balances')
 
   useEffect(() => {
@@ -32,6 +35,19 @@ export default function BalancesAndReimbursements() {
     // update, it's easier and safer to invalidate the cache on page load.
     utils.groups.balances.invalidate()
   }, [utils])
+
+  if (balancesHaveError) {
+    return (
+      <>
+        <TrackPage path={`/groups/${groupId}/balances`} />
+        <QueryError
+          message={t('loadError')}
+          retryLabel={t('retry')}
+          onRetry={() => refetch()}
+        />
+      </>
+    )
+  }
 
   const isLoading = balancesAreLoading || !balancesData || !group
 
