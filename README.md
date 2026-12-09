@@ -1,3 +1,15 @@
+## CIS 285 Final Project
+
+**Student:** Matthew Walder 
+**Feature:** Expense Tags — add, edit, remove, display, and filter expenses by custom tags.
+
+**Try it:** Create a Codespace on `main`, open port 3000, and open the site via the link provided in the Ports tab. (If the site does not load, open the Ports tab and click the "Stop forwarding port" button, and then reforward to port 3000 and use the link provided.) Once inside the site, create or edit an expense in a group to add tags, then use the tag filter on the expense list to show matching expenses.
+
+- [Feature plan](docs/final/feature-plan.md)
+- [Pull request](https://github.com/mwalder52/cis285-final-mwalder/pull/1)
+
+This project credits the original [Spliit](https://github.com/spliit-app/spliit) project and its contributors.
+
 # CIS 285 Final Project Starter (Spliit)
 
 This repository is the **starter template** for the CIS 285 Software Engineering Tools final project at the University of Michigan–Dearborn. It contains [Spliit](https://github.com/spliit-app/spliit) (MIT License, by Sebastien Castiel and contributors), copied from upstream commit [`f293974`](https://github.com/spliit-app/spliit/commit/f293974bb3f0da063c1ced76a4abeb48eddee1e3) (Nov 12, 2026), plus a dev container set up for GitHub Codespaces.
