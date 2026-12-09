@@ -1,7 +1,9 @@
 'use client'
 
 import { ExpenseCard } from '@/app/groups/[groupId]/expenses/expense-card'
+import { QueryError } from '@/components/query-error'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { SearchBar } from '@/components/ui/search-bar'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -9,6 +11,7 @@ import {
   getGroupedExpensesByDate,
   getWeekStartsOn,
 } from '@/lib/date-groups'
+import { EXPENSE_TAG_MAX_LENGTH } from '@/lib/schemas'
 import { getCurrencyFromGroup } from '@/lib/utils'
 import { trpc } from '@/trpc/client'
 import dayjs from 'dayjs'
@@ -23,8 +26,11 @@ const PAGE_SIZE = 20
 
 export function ExpenseList() {
   const { groupId, group } = useCurrentGroup()
+  const t = useTranslations('Expenses')
   const [searchText, setSearchText] = useState('')
   const [debouncedSearchText] = useDebounce(searchText, 300)
+  const [tagFilter, setTagFilter] = useState('')
+  const [debouncedTagFilter] = useDebounce(tagFilter.trim(), 300)
 
   const participants = group?.participants
 
@@ -55,9 +61,28 @@ export function ExpenseList() {
         maxLength={200}
         onValueChange={(value) => setSearchText(value)}
       />
+      <div className="mx-4 sm:mx-6 mt-2 flex items-center gap-2">
+        <Input
+          aria-label={t('tagFilterLabel')}
+          maxLength={EXPENSE_TAG_MAX_LENGTH}
+          placeholder={t('tagFilterPlaceholder')}
+          value={tagFilter}
+          onChange={(event) => setTagFilter(event.target.value)}
+        />
+        {tagFilter && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setTagFilter('')}
+          >
+            {t('clearTagFilter')}
+          </Button>
+        )}
+      </div>
       <ExpenseListForSearch
         groupId={groupId}
         searchText={debouncedSearchText}
+        tagFilter={debouncedTagFilter}
       />
     </>
   )
@@ -66,9 +91,11 @@ export function ExpenseList() {
 const ExpenseListForSearch = ({
   groupId,
   searchText,
+  tagFilter,
 }: {
   groupId: string
   searchText: string
+  tagFilter: string
 }) => {
   const utils = trpc.useUtils()
   const { group } = useCurrentGroup()
@@ -87,9 +114,16 @@ const ExpenseListForSearch = ({
   const {
     data,
     isLoading: expensesAreLoading,
+    isError: expensesHaveError,
+    refetch,
     fetchNextPage,
   } = trpc.groups.expenses.list.useInfiniteQuery(
-    { groupId, limit: PAGE_SIZE, filter: searchText },
+    {
+      groupId,
+      limit: PAGE_SIZE,
+      filter: searchText,
+      tag: tagFilter || undefined,
+    },
     { getNextPageParam: ({ nextCursor }) => nextCursor },
   )
   // Memoised so the bucketing below is only redone when a page arrives, not on
@@ -111,6 +145,16 @@ const ExpenseListForSearch = ({
       expenses ? getGroupedExpensesByDate(expenses, dayjs(), weekStartsOn) : {},
     [expenses, weekStartsOn],
   )
+
+  if (expensesHaveError) {
+    return (
+      <QueryError
+        message={t('loadError')}
+        retryLabel={t('retry')}
+        onRetry={() => refetch()}
+      />
+    )
+  }
 
   if (isLoading) return <ExpensesLoading />
 

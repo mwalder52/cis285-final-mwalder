@@ -1,0 +1,48 @@
+@startuml
+title Expense Tags: Create and Filter Flows
+
+actor User
+participant "ExpenseForm" as Form
+participant "CreateExpenseForm" as CreateForm
+participant "ExpenseList" as List
+participant "tRPC Expenses Router" as Router
+participant "expenseFormSchema" as Schema
+participant "list.procedure.ts" as ListProcedure
+participant "src/lib/api.ts" as Api
+participant "Prisma Client" as Prisma
+database PostgreSQL
+participant "ExpenseCard" as Card
+
+== Create an expense with tags ==
+
+User -> Form : Enter expense details and tags
+Form -> CreateForm : Submit validated values\nvia onSubmit
+CreateForm -> Router : groups.expenses.create mutation
+Router -> Schema : Validate expenseFormValues
+Schema --> Router : Parsed values (trimmed tags)
+Router -> Api : createExpense(values, groupId)
+Api -> Prisma : expense.create(data incl. tags)
+Prisma -> PostgreSQL : INSERT Expense
+PostgreSQL --> Prisma : Persisted Expense
+Prisma --> Api : Expense
+Api --> Router : Expense
+Router --> CreateForm : expenseId
+CreateForm -> CreateForm : Invalidate expense/stats queries;\nnavigate to group page
+
+== Filter expenses by one tag ==
+
+User -> List : Enter tag filter
+List -> Router : groups.expenses.list(groupId, filter, tag)
+Router -> ListProcedure : Validate input
+ListProcedure -> Api : getGroupExpenses(groupId, options)
+Api -> Prisma : findMany(groupId, tags has tag,\ntext search, offset/limit)
+Prisma -> PostgreSQL : SELECT matching expenses
+PostgreSQL --> Prisma : Expenses with tags
+Prisma --> Api : Expense rows
+Api --> ListProcedure : Paginated expenses
+ListProcedure --> Router : Expenses and next cursor
+Router --> List : Query result
+List -> Card : Render matching expenses
+Card --> User : Display expense tags
+
+@enduml

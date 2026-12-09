@@ -1,12 +1,17 @@
-import { getGroupExpenses, updateExpense } from './api'
+import { createExpense, getGroupExpenses, updateExpense } from './api'
 import { prisma } from './prisma'
 import { ExpenseFormValues } from './schemas'
 
 jest.mock('./prisma', () => ({
   prisma: {
     $transaction: jest.fn(),
+    expense: {
+      create: jest.fn(),
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
     activity: { create: jest.fn() },
-    expense: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
     group: { findUnique: jest.fn() },
     recurringExpenseLink: { findMany: jest.fn() },
   },
@@ -18,6 +23,8 @@ jest.mock('./random', () => ({
 }))
 
 describe('getGroupExpenses', () => {
+  beforeEach(() => jest.clearAllMocks())
+
   it('copies the documents of a recurring expense to the next occurrence instead of moving them', async () => {
     const document = {
       id: 'document-1',
@@ -89,6 +96,32 @@ describe('getGroupExpenses', () => {
     // Reusing the id would point the existing document at the new expense
     // and take it away from the expense it was uploaded for.
     expect(documents.createMany.data[0].id).not.toBe(document.id)
+  })
+
+  it('returns tags and combines tag membership with text search and pagination', async () => {
+    jest.mocked(prisma.recurringExpenseLink.findMany).mockResolvedValue([])
+    jest.mocked(prisma.expense.findMany).mockResolvedValue([])
+
+    await getGroupExpenses('group-1', {
+      offset: 20,
+      length: 10,
+      filter: 'train',
+      tag: 'Trip',
+    })
+
+    const query = jest.mocked(prisma.expense.findMany).mock.calls.at(-1)?.[0]
+    if (!query) throw new Error('Expected an expense query')
+    expect(query.where).toMatchObject({
+      groupId: 'group-1',
+      tags: { has: 'Trip' },
+      OR: [
+        { title: { contains: 'train', mode: 'insensitive' } },
+        { notes: { contains: 'train', mode: 'insensitive' } },
+      ],
+    })
+    expect(query.select).toMatchObject({ tags: true })
+    expect(query.skip).toBe(20)
+    expect(query.take).toBe(10)
   })
 })
 
@@ -218,7 +251,7 @@ describe('createRecurringExpenses', () => {
   })
 })
 
-describe('updateExpense', () => {
+describe('expense mutations', () => {
   const existingExpense = {
     id: 'expense-1',
     groupId: 'group-1',
@@ -248,6 +281,7 @@ describe('updateExpense', () => {
       splitMode: 'EVENLY',
       isReimbursement: false,
       documents: [],
+      tags: [],
       recurrenceRule: 'MONTHLY',
       ...overrides,
     }) as ExpenseFormValues
@@ -267,6 +301,77 @@ describe('updateExpense', () => {
 
   beforeEach(() => jest.clearAllMocks())
 
+  it('persists tags when creating an expense', async () => {
+    jest.mocked(prisma.group.findUnique).mockResolvedValue({
+      id: 'group-1',
+      participants: [{ id: 'participant-1' }],
+    } as never)
+    const calls: string[] = []
+    const transaction = {
+      expense: {
+        create: jest.fn(async () => {
+          calls.push('expense')
+          return { id: 'expense-1' }
+        }),
+      },
+      activity: {
+        create: jest.fn(async () => {
+          calls.push('activity')
+          return {}
+        }),
+      },
+    }
+    jest
+      .mocked(prisma.$transaction)
+      .mockImplementation((async (
+        callback: (tx: typeof transaction) => unknown,
+      ) => callback(transaction)) as never)
+
+    await createExpense(
+      formValues({ tags: ['Trip', 'Work'] }),
+      'group-1',
+      undefined,
+      'expense-1',
+    )
+
+    expect(transaction.expense.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ tags: ['Trip', 'Work'] }),
+      }),
+    )
+    expect(transaction.activity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        activityType: 'CREATE_EXPENSE',
+        expenseId: 'expense-1',
+        data: 'Rent',
+      }),
+    })
+    expect(calls).toEqual(['expense', 'activity'])
+  })
+
+  it('does not log activity when expense creation fails', async () => {
+    jest.mocked(prisma.group.findUnique).mockResolvedValue({
+      id: 'group-1',
+      participants: [{ id: 'participant-1' }],
+    } as never)
+    const createError = new Error('Duplicate expense id')
+    const transaction = {
+      expense: { create: jest.fn().mockRejectedValue(createError) },
+      activity: { create: jest.fn() },
+    }
+    jest
+      .mocked(prisma.$transaction)
+      .mockImplementation((async (
+        callback: (tx: typeof transaction) => unknown,
+      ) => callback(transaction)) as never)
+
+    await expect(
+      createExpense(formValues({}), 'group-1', undefined, 'expense-1'),
+    ).rejects.toBe(createError)
+
+    expect(transaction.activity.create).not.toHaveBeenCalled()
+  })
+
   it('reschedules the next occurrence from the new expense date', async () => {
     const link = await linkUpdate(
       formValues({ expenseDate: new Date(Date.UTC(2025, 0, 31)) }),
@@ -285,6 +390,15 @@ describe('updateExpense', () => {
     const link = await linkUpdate(formValues({ title: 'New rent' }))
 
     expect(link).toEqual({ delete: false })
+  })
+
+  it('replaces tags on update, including clearing all tags', async () => {
+    await linkUpdate(formValues({ tags: [] }))
+    expect(prisma.expense.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ tags: [] }),
+      }),
+    )
   })
 
   it('only deletes the link when the rule is switched to NONE', async () => {

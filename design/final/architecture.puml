@@ -1,0 +1,103 @@
+@startuml
+title Spliit Existing Architecture
+
+left to right direction
+
+actor "User" as User
+
+package "Browser and Presentation Layer" {
+  component "Web Browser" as Browser
+
+  package "Next.js App Router" {
+    component "Application Pages\nand Layouts\n(src/app)" as Pages
+    component "React Components\n(src/components)\nand Group/Expense Views\n(src/app/groups)" as Components
+  }
+
+  component "tRPC React Client\nTRPCProvider\n(src/trpc/client.tsx)" as TrpcClient
+  component "TanStack Query\n+ React Query Provider" as QueryClient
+}
+
+package "Next.js Server and API Layer" {
+  component "tRPC HTTP Route\n/app/api/trpc/[trpc]/route.ts\nGET / POST" as TrpcRoute
+
+  component "tRPC Infrastructure\ninit.ts\nSuperJSON / Decimal" as TrpcInfra
+
+  package "tRPC Routers\n(src/trpc/routers)" {
+    component "App Router\n(groups, categories)" as AppRouter
+    component "Groups Router\nget/list/create/update/delete/restore" as GroupsRouter
+    component "Expenses Router\nlist/get/create/update/delete" as ExpensesRouter
+    component "Balances Router\nlist/forUser" as BalancesRouter
+    component "Stats Router\noverview/category/month" as StatsRouter
+    component "Activities Router\nlist" as ActivitiesRouter
+    component "Categories Router\nlist" as CategoriesRouter
+  }
+
+  package "Direct Next.js Routes" {
+    component "CSV / JSON Export Routes" as ExportRoutes
+    component "Cron Purge Route" as CronRoute
+    component "Health Routes" as HealthRoutes
+  }
+}
+
+package "Shared Application Logic\n(src/lib)" {
+  component "Application Data Functions\nlib/api.ts" as ApiLogic
+  component "Zod Form Schemas\nlib/schemas.ts" as Schemas
+  component "Balance and Reimbursement\nlib/balances.ts" as Balances
+  component "Totals and Stats\nlib/totals.ts\nlib/monthly-spending.ts" as StatsLogic
+  component "Recurrence and Utility Logic\nlib/recurrence.ts\nlib/shares.ts\nlib/utils.ts" as Utilities
+  component "Deletion and Health Services\nlib/group-deletion.ts\nlib/health.ts" as ServerServices
+  component "Prisma Singleton\nlib/prisma.ts" as PrismaSingleton
+}
+
+package "Persistence Layer" {
+  component "Prisma ORM\nGenerated Client\nPrismaPg adapter" as Prisma
+  artifact "prisma/schema.prisma" as PrismaSchema
+  database "PostgreSQL" as PostgreSQL
+}
+
+User --> Browser : uses
+Browser --> Pages : navigates / renders
+Pages --> Components : renders
+Pages --> TrpcClient : mounts TRPCProvider
+Components --> TrpcClient : queries and mutations
+TrpcClient --> QueryClient : caches / tracks requests
+TrpcClient --> TrpcRoute : HTTP batch calls\n/api/trpc
+
+Pages --> ExportRoutes : export requests
+Pages --> HealthRoutes : browser/network request if used
+
+TrpcRoute --> TrpcInfra : creates context / configures
+TrpcRoute --> AppRouter : dispatches operations
+TrpcInfra --> AppRouter : SuperJSON and base procedure
+
+AppRouter --> GroupsRouter : groups.*
+AppRouter --> CategoriesRouter : categories.*
+GroupsRouter --> ExpensesRouter : expenses.*
+GroupsRouter --> BalancesRouter : balances.*
+GroupsRouter --> StatsRouter : stats.*
+GroupsRouter --> ActivitiesRouter : activities.*
+
+GroupsRouter --> Schemas : validates group inputs
+ExpensesRouter --> Schemas : validates expense inputs
+BalancesRouter --> ApiLogic : reads expense data
+BalancesRouter --> Balances : calculates balances\nand reimbursements
+StatsRouter --> ApiLogic : reads groups/expenses
+StatsRouter --> StatsLogic : calculates summaries/statistics
+ActivitiesRouter --> ApiLogic : reads activity data
+CategoriesRouter --> ApiLogic : reads categories
+
+ExpensesRouter --> ApiLogic : creates/reads/updates/deletes
+GroupsRouter --> ApiLogic : manages groups
+
+ApiLogic --> Utilities : recurrence, IDs,\nshare and date helpers
+ApiLogic --> PrismaSingleton : Prisma operations
+CronRoute --> ServerServices : purgeScheduledGroups()
+HealthRoutes --> ServerServices : database readiness check
+ExportRoutes --> PrismaSingleton : direct Prisma queries
+ServerServices --> PrismaSingleton : direct Prisma operations
+
+PrismaSingleton --> Prisma : creates shared PrismaClient
+Prisma --> PrismaSchema : generated from
+Prisma --> PostgreSQL : PostgreSQL adapter /\nPOSTGRES_PRISMA_URL
+
+@enduml

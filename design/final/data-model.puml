@@ -1,0 +1,128 @@
+@startuml
+title Spliit Existing Prisma Data Model
+
+hide methods
+skinparam linetype ortho
+
+enum SplitMode {
+  EVENLY
+  BY_SHARES
+  BY_PERCENTAGE
+  BY_AMOUNT
+}
+
+enum RecurrenceRule {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum ActivityType {
+  UPDATE_GROUP
+  CREATE_EXPENSE
+  UPDATE_EXPENSE
+  DELETE_EXPENSE
+  SCHEDULE_GROUP_DELETION
+  RESTORE_GROUP
+}
+
+class Group {
+  id : String <<PK @id>>
+  name : String
+  information : String? <<@db.Text>>
+  currency : String <<@default("$")>>
+  currencyCode : String?
+  createdAt : DateTime <<@default(now())>>
+  deleteAt : DateTime?
+}
+
+class Participant {
+  id : String <<PK @id>>
+  name : String
+  groupId : String <<FK>>
+}
+
+class Category {
+  id : Int <<PK @id @default(autoincrement())>>
+  grouping : String
+  name : String
+}
+
+class Expense {
+  id : String <<PK @id>>
+  groupId : String <<FK>>
+  expenseDate : DateTime <<@db.Date @default(dbgenerated("CURRENT_DATE"))>>
+  title : String
+  categoryId : Int <<FK @default(0)>>
+  amount : Int
+  originalAmount : Int?
+  originalCurrency : String?
+  conversionRate : Decimal?
+  paidById : String <<FK>>
+  isReimbursement : Boolean <<@default(false)>>
+  splitMode : SplitMode <<@default(EVENLY)>>
+  createdAt : DateTime <<@default(now())>>
+  recurrenceRule : RecurrenceRule? <<@default(NONE)>>
+  recurringExpenseLinkId : String?
+  notes : String?
+  tags : String[] <<@default([])>>
+}
+
+class ExpensePaidFor {
+  expenseId : String <<FK @id>>
+  participantId : String <<FK @id>>
+  shares : Int <<@default(1)>>
+}
+
+class ExpenseDocument {
+  id : String <<PK @id>>
+  url : String
+  width : Int
+  height : Int
+  expenseId : String?
+}
+
+class RecurringExpenseLink {
+  id : String <<PK @id>>
+  groupId : String
+  currentFrameExpenseId : String <<FK @unique>>
+  nextExpenseCreatedAt : DateTime?
+  nextExpenseDate : DateTime
+  anchorDay : Int?
+}
+
+class Activity {
+  id : String <<PK @id>>
+  groupId : String <<FK>>
+  time : DateTime <<@default(now())>>
+  activityType : ActivityType
+  participantId : String?
+  expenseId : String?
+  data : String?
+}
+
+' Group ownership relationships
+Group "1" *-- "0..*" Participant : participants
+Group "1" *-- "0..*" Expense : expenses
+Group "1" *-- "0..*" Activity : activities
+
+' Expense payer and split relationships
+Participant "1" --> "0..*" Expense : paidBy
+Expense "1" *-- "0..*" ExpensePaidFor : paidFor
+Participant "1" --> "0..*" ExpensePaidFor : participant
+
+' Optional category relationship
+Expense "0..*" --> "0..1" Category : category
+
+' Document and recurring-link relationships
+Expense "1" *-- "0..*" ExpenseDocument : documents
+Expense "0..1" --> "1" RecurringExpenseLink : recurringExpenseLink
+
+' Enum usage
+Expense --> SplitMode : splitMode
+Expense --> RecurrenceRule : recurrenceRule
+Activity --> ActivityType : activityType
+
+@enduml

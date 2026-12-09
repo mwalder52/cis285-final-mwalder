@@ -54,6 +54,8 @@ export function CreateExpenseForm({
           setExpenseId(randomId())
           throw error
         }
+        // A preserved create form must use a fresh id for its next submission.
+        setExpenseId(randomId())
         utils.groups.expenses.invalidate()
         utils.groups.stats.invalidate()
         router.push(`/groups/${group.id}`)
